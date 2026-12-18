@@ -125,7 +125,9 @@ public final class DoorWindowRenderer {
         double half = 0.5D;
 
         double eye = cameraPos.y;
-        double ground = TheOtherDimensions.SURFACE_Y;
+        // Deliberate approximation for now: far above the destination ground, band by a
+        // nearby plane so the window still reads as a flat world instead of pure haze.
+        double ground = Math.max(TheOtherDimensions.SURFACE_Y, eye - 12.0D);
         double horizon = Math.max(bottom, Math.min(top, eye));
 
         // Ground: from the bottom of the doorway up to the horizon (eye height).
@@ -137,7 +139,7 @@ public final class DoorWindowRenderer {
                 double y0 = Math.max(bottom, previousY);
                 double y1 = Math.min(horizon, bandY);
                 if (y1 > y0 + 1.0E-4D) {
-                    float fog = (float) Math.min(1.0D, Math.log(Math.max(1.0D, previousT)) / Math.log(64.0D));
+                    float fog = (float) Math.min(1.0D, Math.log(Math.max(1.0D, previousT)) / Math.log(256.0D));
                     float shimmer = 0.97F + 0.03F * (float) Math.sin(gameTime * 0.05D + t);
                     emitStrip(buffer, matrix, cameraPos, centerX, centerZ, axisX, axisZ, half,
                             y0, y1, lerp(GRASS, HAZE, fog), shimmer);
