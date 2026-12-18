@@ -31,6 +31,10 @@ public final class ClientEvents {
         if (!(event.getNewScreen() instanceof ReceivingLevelScreen)) {
             return;
         }
+        // Only suppress when nothing else is on screen; otherwise keep the existing GUI.
+        if (event.getCurrentScreen() != null) {
+            return;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         ResourceKey<Level> current = minecraft.level == null ? null : minecraft.level.dimension();
         if (TheOtherDimensions.THE_OTHER.equals(current) || TheOtherDimensions.THE_OTHER.equals(lastDimension)) {

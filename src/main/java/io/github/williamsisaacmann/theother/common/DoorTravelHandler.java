@@ -10,18 +10,21 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.util.ITeleporter;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -100,7 +103,8 @@ public final class DoorTravelHandler {
         Vec3 normal = new Vec3(facing.getStepX(), 0.0D, facing.getStepZ());
         double before = previous.subtract(center).dot(normal);
         double after = current.subtract(center).dot(normal);
-        if (before == after || before * after > 0.0D) {
+        // Strict sign change only: leaving from, or arriving exactly on, the plane is not a crossing.
+        if (!((before < 0.0D && after > 0.0D) || (before > 0.0D && after < 0.0D))) {
             return false;
         }
         double t = before / (before - after);
@@ -134,7 +138,10 @@ public final class DoorTravelHandler {
             public Entity placeEntity(Entity entity, ServerLevel currentWorld, ServerLevel destWorld,
                                       float yaw, Function<Boolean, Entity> repositionEntity) {
                 Entity placed = repositionEntity.apply(false);
-                Vec3 landing = findLanding(destWorld, target.pos());
+                Vec3 landing = findLanding(destWorld, target.pos(), placed);
+                if (landing == null) {
+                    landing = emergencyLanding(destWorld, target.pos());
+                }
                 placed.moveTo(landing.x, landing.y, landing.z, faceYaw(destWorld, target.pos(), landing), 0.0F);
                 return placed;
             }
@@ -199,29 +206,47 @@ public final class DoorTravelHandler {
         level.setBlock(anchor.above(), lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 3);
     }
 
-    /** Finds standing room on the window side of a door, falling back to safe alternatives. */
-    private static Vec3 findLanding(ServerLevel level, BlockPos doorLower) {
+    /**
+     * Finds standing room on the window side of a door using the entity's full bounding
+     * box, then tries the other side. Returns null when no candidate is safe.
+     */
+    @Nullable
+    private static Vec3 findLanding(ServerLevel level, BlockPos doorLower, Entity entity) {
         BlockState state = level.getBlockState(doorLower);
         Direction facing = state.hasProperty(DoorBlock.FACING) ? state.getValue(DoorBlock.FACING) : Direction.NORTH;
         Vec3 front = new Vec3(-facing.getStepX(), 0.0D, -facing.getStepZ());
         Vec3 base = new Vec3(doorLower.getX() + 0.5D, doorLower.getY(), doorLower.getZ() + 0.5D);
         for (double distance : new double[]{1.2D, 0.8D, 1.6D, 2.0D}) {
             Vec3 candidate = base.add(front.scale(distance));
-            if (isSafe(level, candidate)) {
+            if (isSafe(level, candidate, entity)) {
                 return candidate;
             }
         }
         Vec3 behind = base.subtract(front.scale(1.2D));
-        return isSafe(level, behind) ? behind : base;
+        return isSafe(level, behind, entity) ? behind : null;
     }
 
-    private static boolean isSafe(ServerLevel level, Vec3 feet) {
+    private static boolean isSafe(ServerLevel level, Vec3 feet, Entity entity) {
+        EntityDimensions dimensions = entity.getDimensions(entity.getPose());
+        double halfWidth = dimensions.width / 2.0D;
+        AABB box = new AABB(
+                feet.x - halfWidth, feet.y, feet.z - halfWidth,
+                feet.x + halfWidth, feet.y + dimensions.height, feet.z + halfWidth
+        );
+        if (!level.noCollision(entity, box)) {
+            return false;
+        }
         BlockPos floor = BlockPos.containing(feet.x, feet.y - 0.1D, feet.z);
-        BlockPos body = BlockPos.containing(feet.x, feet.y + 0.1D, feet.z);
-        BlockPos head = BlockPos.containing(feet.x, feet.y + 1.1D, feet.z);
-        return level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)
-                && level.getBlockState(body).getCollisionShape(level, body).isEmpty()
-                && level.getBlockState(head).getCollisionShape(level, head).isEmpty();
+        return level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP);
+    }
+
+    /** Last resort when every landing candidate is obstructed. */
+    private static Vec3 emergencyLanding(ServerLevel level, BlockPos doorLower) {
+        if (level.dimension().equals(TheOtherDimensions.THE_OTHER)) {
+            return new Vec3(doorLower.getX() + 0.5D, doorLower.getY(), doorLower.getZ() + 0.5D);
+        }
+        BlockPos spawn = level.getSharedSpawnPos();
+        return new Vec3(spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D);
     }
 
     private static float faceYaw(ServerLevel level, BlockPos doorLower, Vec3 from) {
@@ -260,7 +285,11 @@ public final class DoorTravelHandler {
         ServerLevel destination = entry == null ? null : server.getLevel(entry.dimension());
         Vec3 landing;
         if (destination != null && destination.getBlockState(entry.pos()).is(Blocks.DARK_OAK_DOOR)) {
-            landing = findLanding(destination, entry.pos());
+            landing = findLanding(destination, entry.pos(), player);
+            if (landing == null) {
+                BlockPos spawn = destination.getSharedSpawnPos();
+                landing = new Vec3(spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D);
+            }
         } else {
             destination = server.overworld();
             BlockPos spawn = destination.getSharedSpawnPos();
