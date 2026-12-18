@@ -1,5 +1,6 @@
 package io.github.williamsisaacmann.theother.client;
 
+import io.github.williamsisaacmann.theother.TheOther;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -20,6 +21,7 @@ import java.util.Set;
  */
 public final class ClientDoorMarks {
     private static final Map<ResourceLocation, Map<Long, Set<BlockPos>>> MARKS = new HashMap<>();
+    private static final Set<ResourceLocation> LOGGED = new HashSet<>(); // TEMP diagnostic
 
     private ClientDoorMarks() {
     }
@@ -30,6 +32,9 @@ public final class ClientDoorMarks {
             byChunk.remove(chunk.toLong());
         } else {
             byChunk.put(chunk.toLong(), new HashSet<>(positions));
+            if (LOGGED.add(dimension)) { // TEMP diagnostic
+                TheOther.LOGGER.info("The Other: client marks for {} chunk {} count {}", dimension, chunk, positions.size());
+            }
         }
     }
 

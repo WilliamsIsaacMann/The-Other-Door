@@ -87,6 +87,10 @@ public final class DoorEvents {
         DoorRegistryData data = DoorRegistryData.get(level.getServer());
         if (data.isMarked(GlobalPos.of(level.dimension(), lower))) {
             level.playSound(null, pos, SoundEvents.END_PORTAL_SPAWN, SoundSource.BLOCKS, 0.8F, 1.0F);
+            // Re-send marks on interaction in case an earlier sync was missed.
+            if (level instanceof ServerLevel serverLevel) {
+                syncChunk(serverLevel, lower);
+            }
         }
     }
 

@@ -14,17 +14,17 @@ A Minecraft **Forge 1.20.1** mod about a dark oak door that is also a threshold.
 - Placing a **dark oak door** marks it as special. The mark is persisted in the
   world's saved data and survives restarts.
 - **Right-clicking** a marked door to open it plays the end portal sound.
-- The open doorway becomes a **one-sided window** into **The Other**, a dark void
-  dimension: from the front of the door you see the darkness beyond, from the back
-  the doorway is just see-through.
+- The open doorway shows a **window into The Other**, an alternate world: the view is
+  painted with a correct horizon, receding ground bands and a sky gradient (drawn from
+  both sides of the door for now).
 - **Walking through** the doorway moves you between the door and its paired door on a
-  small platform in the void, with **no loading screen**. The first crossing creates
+  small platform in The Other, with **no loading screen**. The first crossing creates
   the return door and platform.
-- Walking off the platform in the void drops you back at the door you came through.
+- The Other is a superflat world for now (bedrock, dirt, grass under a plains sky).
 
-The window currently draws the void's darkness (the destination is an empty, dark
-world). The renderer is deliberately isolated so a full destination-scene renderer can
-replace it later.
+The window is an analytic flat-world view, not a true second-world render; the
+renderer is deliberately isolated so a full destination-scene renderer can replace it
+later.
 
 ## Build (GitHub Actions only)
 
@@ -47,7 +47,7 @@ The-Other-Door/
 │   ├── TheOtherNetworking.java    SimpleChannel registration
 │   ├── common/                    door registry, events, travel
 │   ├── network/                   door mark sync packet
-│   └── client/                    one-sided window renderer, screen suppression
+│   └── client/                    door window renderer, screen suppression
 ├── src/main/resources/data/the_other/
 │   ├── dimension/the_other.json       void dimension
 │   └── dimension_type/the_other.json  dark dimension type

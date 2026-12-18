@@ -13,7 +13,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -26,28 +25,41 @@ import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 
 /**
- * Draws the one-sided window inside marked, open dark oak doors.
+ * Paints the view through a marked, open dark oak door.
  *
- * <p>The destination is an empty dark void, so its view is the darkness of the End
- * sky with a slow shimmer. The quad sits on the door's center plane; depth testing
- * makes a closed door hide it for free. Only the side opposite {@code FACING} (the
- * side the closed door leaf hugs, where a player naturally stands) sees it.</p>
+ * <p>The destination is a flat world, so its view can be drawn analytically and
+ * exactly inside the 1x2 doorway rectangle: the horizon sits at eye height, the
+ * ground below it is split into distance bands that fade into haze, and the sky
+ * above fades from horizon haze to zenith blue. Every quad is a sub-rectangle of
+ * the doorway, so no stencil/clipping is needed.</p>
+ *
+ * <p>The window is drawn from both sides of the door for now. A full destination
+ * scene renderer (second {@code ClientLevel} + framebuffer) can replace
+ * {@link #emitView} later without touching the door logic.</p>
  */
 @Mod.EventBusSubscriber(modid = TheOther.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class DoorWindowRenderer {
     private static final double MAX_DISTANCE_SQR = 64.0D * 64.0D;
+    private static final double[] GROUND_BANDS = {1.0D, 1.5D, 2.0D, 3.0D, 5.0D, 8.0D, 13.0D, 21.0D, 34.0D, 55.0D, 89.0D, 144.0D};
+    private static final int SKY_STRIPS = 8;
+
+    private static final float[] GRASS = {0.34F, 0.58F, 0.22F};
+    private static final float[] HAZE = {0.72F, 0.82F, 0.95F};
+    private static final float[] ZENITH = {0.35F, 0.55F, 0.95F};
+
+    private static boolean loggedWindow; // TEMP diagnostic until the window is confirmed in game
 
     private DoorWindowRenderer() {
     }
 
     @SubscribeEvent
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
-        if (level == null || minecraft.player == null || level.dimension().equals(TheOtherDimensions.THE_OTHER)) {
+        if (level == null || minecraft.player == null) {
             return;
         }
         Camera camera = event.getCamera();
@@ -68,16 +80,15 @@ public final class DoorWindowRenderer {
                     || !level.getBlockState(pos.above()).is(Blocks.DARK_OAK_DOOR)) {
                 continue;
             }
-            Direction facing = state.getValue(DoorBlock.FACING);
-            Vec3 center = new Vec3(pos.getX() + 0.5D, pos.getY() + 1.0D, pos.getZ() + 0.5D);
-            Vec3 visible = new Vec3(-facing.getStepX(), 0.0D, -facing.getStepZ());
-            if (cameraPos.subtract(center).dot(visible) <= 0.05D) {
-                continue;
-            }
             if (buffer == null) {
                 buffer = beginWindow();
             }
-            emitQuad(buffer, matrix, center, facing, cameraPos, gameTime);
+            emitView(buffer, matrix, pos, state.getValue(DoorBlock.FACING).getStepZ(),
+                    state.getValue(DoorBlock.FACING).getStepX(), cameraPos, gameTime);
+            if (!loggedWindow) {
+                loggedWindow = true;
+                TheOther.LOGGER.info("The Other: drawing door window at {}", pos); // TEMP diagnostic
+            }
         }
 
         if (buffer != null) {
@@ -99,29 +110,84 @@ public final class DoorWindowRenderer {
         return buffer;
     }
 
-    private static void emitQuad(BufferBuilder buffer, Matrix4f matrix, Vec3 center, Direction facing,
-                                 Vec3 cameraPos, long gameTime) {
-        // Horizontal axis across the doorway, perpendicular to the door's facing.
-        double alongX = facing.getStepZ();
-        double alongZ = facing.getStepX();
-        float half = 0.5F;
+    /**
+     * Emits the flat-world view as horizontal strips of the doorway rectangle.
+     *
+     * @param axisX door-width axis X component (perpendicular to the door's facing)
+     * @param axisZ door-width axis Z component
+     */
+    private static void emitView(BufferBuilder buffer, Matrix4f matrix, BlockPos lower,
+                                 double axisX, double axisZ, Vec3 cameraPos, long gameTime) {
+        double bottom = lower.getY();
+        double top = lower.getY() + 2.0D;
+        double centerX = lower.getX() + 0.5D;
+        double centerZ = lower.getZ() + 0.5D;
+        double half = 0.5D;
 
-        float cx = (float) (center.x - cameraPos.x);
-        float cy = (float) (center.y - cameraPos.y);
-        float cz = (float) (center.z - cameraPos.z);
-        float ax = (float) alongX * half;
-        float az = (float) alongZ * half;
+        double eye = cameraPos.y;
+        double ground = TheOtherDimensions.SURFACE_Y;
+        double horizon = Math.max(bottom, Math.min(top, eye));
 
-        float shimmer = 0.85F + 0.15F * (float) Math.sin((gameTime + center.hashCode()) * 0.07D);
-        float red = 0.020F * shimmer;
-        float green = 0.016F * shimmer;
-        float blue = 0.045F * shimmer;
+        // Ground: from the bottom of the doorway up to the horizon (eye height).
+        if (eye > ground + 0.02D) {
+            double previousY = bottom;
+            double previousT = 0.0D;
+            for (double t : GROUND_BANDS) {
+                double bandY = eye - (eye - ground) / t;
+                double y0 = Math.max(bottom, previousY);
+                double y1 = Math.min(horizon, bandY);
+                if (y1 > y0 + 1.0E-4D) {
+                    float fog = (float) Math.min(1.0D, Math.log(Math.max(1.0D, previousT)) / Math.log(64.0D));
+                    float shimmer = 0.97F + 0.03F * (float) Math.sin(gameTime * 0.05D + t);
+                    emitStrip(buffer, matrix, cameraPos, centerX, centerZ, axisX, axisZ, half,
+                            y0, y1, lerp(GRASS, HAZE, fog), shimmer);
+                }
+                previousY = bandY;
+                previousT = t;
+            }
+            if (horizon > Math.max(bottom, previousY)) {
+                emitStrip(buffer, matrix, cameraPos, centerX, centerZ, axisX, axisZ, half,
+                        Math.max(bottom, previousY), horizon, HAZE, 1.0F);
+            }
+        }
+
+        // Sky: from the horizon to the top of the doorway.
+        if (horizon < top - 1.0E-4D) {
+            for (int i = 0; i < SKY_STRIPS; i++) {
+                double y0 = horizon + (top - horizon) * i / SKY_STRIPS;
+                double y1 = horizon + (top - horizon) * (i + 1) / SKY_STRIPS;
+                float f = (float) Math.sqrt((double) (i + 1) / SKY_STRIPS);
+                emitStrip(buffer, matrix, cameraPos, centerX, centerZ, axisX, axisZ, half,
+                        y0, y1, lerp(HAZE, ZENITH, f), 1.0F);
+            }
+        }
+    }
+
+    private static void emitStrip(BufferBuilder buffer, Matrix4f matrix, Vec3 cameraPos,
+                                  double centerX, double centerZ, double axisX, double axisZ,
+                                  double half, double y0, double y1, float[] color, float brightness) {
+        float x0 = (float) (centerX - axisX * half - cameraPos.x);
+        float z0 = (float) (centerZ - axisZ * half - cameraPos.z);
+        float x1 = (float) (centerX + axisX * half - cameraPos.x);
+        float z1 = (float) (centerZ + axisZ * half - cameraPos.z);
+        float vy0 = (float) (y0 - cameraPos.y);
+        float vy1 = (float) (y1 - cameraPos.y);
+        float red = color[0] * brightness;
+        float green = color[1] * brightness;
+        float blue = color[2] * brightness;
         float alpha = 1.0F;
+        // Vertices are camera-relative; the pose matrix holds the camera rotation only.
+        buffer.vertex(matrix, x0, vy0, z0).color(red, green, blue, alpha).endVertex();
+        buffer.vertex(matrix, x1, vy0, z1).color(red, green, blue, alpha).endVertex();
+        buffer.vertex(matrix, x1, vy1, z1).color(red, green, blue, alpha).endVertex();
+        buffer.vertex(matrix, x0, vy1, z0).color(red, green, blue, alpha).endVertex();
+    }
 
-        // Dark end-sky gradient: slightly brighter toward the top of the doorway.
-        buffer.vertex(matrix, cx - ax, cy - 1.0F, cz - az).color(red, green, blue, alpha).endVertex();
-        buffer.vertex(matrix, cx + ax, cy - 1.0F, cz + az).color(red, green, blue, alpha).endVertex();
-        buffer.vertex(matrix, cx + ax, cy + 1.0F, cz + az).color(red * 1.4F, green * 1.4F, blue * 1.5F, alpha).endVertex();
-        buffer.vertex(matrix, cx - ax, cy + 1.0F, cz - az).color(red * 1.4F, green * 1.4F, blue * 1.5F, alpha).endVertex();
+    private static float[] lerp(float[] from, float[] to, float t) {
+        return new float[]{
+                from[0] + (to[0] - from[0]) * t,
+                from[1] + (to[1] - from[1]) * t,
+                from[2] + (to[2] - from[2]) * t
+        };
     }
 }

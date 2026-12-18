@@ -32,18 +32,21 @@ which is the hard part and why Immersive Portals is a large project.
 
 ### What we do instead, and why
 
-The destination is an **empty dark void**. A real second-world render would produce a black
-rectangle with maybe a faint end-sky tint. So the door draws a one-sided quad on the door's
-center plane with a very dark, slowly shimmering end-sky color:
+The destination is an **empty flat world**. A real second-world render needs a second
+`ClientLevel`, so for now the door paints the flat-world view analytically onto the doorway
+rectangle: the horizon sits at eye height (exact for a ground plane), the ground below it is
+split into distance bands fading into haze, and the sky above fades from horizon haze to
+zenith blue. Every quad is a sub-rectangle of the doorway, so no stencil is needed and the
+result is geometrically consistent from any camera height:
 
-- Hook: `RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS` (Forge).
-- Geometry: a 1x2 quad in the doorway, camera-relative vertices transformed by the event's
-  `PoseStack`.
-- One-sidedness: the quad is only drawn when the camera is on `FACING.getOpposite()` of the
-  door. In 1.20.1 the closed door leaf hugs that side (verified from `DoorBlock#getShape`
-  bytecode), which is also the side a player stands on when placing the door.
-- Depth: depth test on, depth writes off. A closed door hides the quad by depth; an open
-  door shows it. No door model hiding and no chunk-meshing mixin is needed.
+- Hook: `RenderLevelStageEvent.Stage.AFTER_PARTICLES` (Forge).
+- Geometry: horizontal strips of the 1x2 doorway, camera-relative vertices transformed by
+  the event's `PoseStack` (verified: the pose stack holds camera rotation, not translation;
+  `LevelRenderer#renderChunkLayer` receives the camera offset separately).
+- Sides: drawn from both sides of the door for now; the one-sided rule can return with a
+  real destination renderer.
+- Depth: depth test on, depth writes off. A closed door hides the strips by depth; an open
+  door shows them. No door model hiding and no chunk-meshing mixin is needed.
 
 The renderer is isolated behind the marked-door check so a real destination-scene renderer
 (framebuffer of a second `ClientLevel`) can replace the quad later without touching the
@@ -70,13 +73,17 @@ spectator.
 
 ### What we do
 
-- `ScreenEvent.Opening` is cancelled for `ReceivingLevelScreen` when the current or previous
-  dimension is `the_other:the_other` (both directions of the trip).
+- `ScreenEvent.Opening` replaces `ReceivingLevelScreen` with no screen when the current or
+  previous dimension is `the_other:the_other` (both directions of the trip). Setting the new
+  screen to null (instead of cancelling) also closes the interim `ProgressScreen` that
+  `Minecraft#setLevel` opens with "Joining world...".
+- A five-tick watchdog clears any leftover `ReceivingLevelScreen`/`ProgressScreen` right
+  after a dimension change involving The Other.
 - The server force-loads the destination chunk: when a player is near a marked door, the
   paired door's chunk is loaded every second; the first crossing also builds and loads the
   platform before the teleport.
-- The transition is therefore a short black fade instead of a loading screen. In the void,
-  a missing chunk is indistinguishable from the rest of the world.
+- The dimension is a lit superflat world for now, so the window preview and what you see
+  after entering match.
 
 ## 3. Door geometry and state facts (verified against 1.20.1 bytecode)
 

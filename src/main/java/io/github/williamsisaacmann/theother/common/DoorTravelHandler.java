@@ -40,7 +40,8 @@ import java.util.function.Function;
  */
 @Mod.EventBusSubscriber(modid = TheOther.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class DoorTravelHandler {
-    private static final int PLATFORM_Y = 64;
+    // Door lower-half Y: the flat world's surface (SURFACE_Y) is the top of its grass layer.
+    private static final int PLATFORM_Y = (int) TheOtherDimensions.SURFACE_Y;
     private static final int PLATFORM_SPACING = 8;
     private static final int COOLDOWN_TICKS = 60;
 
