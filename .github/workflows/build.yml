@@ -1,0 +1,47 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup JDK 17 toolchain and JDK 21 runtime
+        uses: actions/setup-java@v4
+        with:
+          java-version: |
+            17
+            21
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build with Gradle
+        run: ./gradlew build
+
+      - name: Upload mod jar
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: the-other-jar
+          path: build/libs/*.jar
+          if-no-files-found: error
+
+      - name: Publish jar to a release (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "ci-${{ github.run_number }}" build/libs/*.jar --title "CI build ${{ github.run_number }}" --notes "Automated build of ${{ github.sha }}"
