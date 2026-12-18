@@ -36,6 +36,12 @@ public final class PortalManager {
     private static final int PLATFORM_SPACING = 8;
     private static final int PLATFORM_Y = (int) TheOtherDimensions.SURFACE_Y;
     private static final double PORTAL_SEARCH_RADIUS = 2.0D;
+    /**
+     * The open door leaf is a 3/16 (0.1875) strip at one edge of the doorway, on a side
+     * that depends on the hinge. Insetting 0.19 on both horizontal axes clears it from
+     * either side, and the symmetric shape keeps IP's reverse-portal math exact at both ends.
+     */
+    private static final double PORTAL_INSET = 0.19D;
 
     private PortalManager() {
     }
@@ -98,10 +104,12 @@ public final class PortalManager {
         }
         Direction fromSide = fromState.getValue(DoorBlock.FACING).getOpposite();
         Direction toSide = toState.getValue(DoorBlock.FACING).getOpposite();
+        AABB fromArea = portalArea(fromDoor);
+        Vec3 toCenter = surfaceCenter(portalArea(toDoor), toSide);
 
         Portal p1 = PortalManipulation.createOrthodoxPortal(
                 IPRegistry.PORTAL.get(), fromLevel, toLevel,
-                fromSide, doorArea(fromDoor), planeCenter(toDoor, toSide)
+                fromSide, fromArea, toCenter
         );
         Portal p2 = PortalManipulation.createFlippedPortal(p1, IPRegistry.PORTAL.get());
         Portal t1 = PortalManipulation.createReversePortal(p1, IPRegistry.PORTAL.get());
@@ -187,9 +195,24 @@ public final class PortalManager {
         );
     }
 
-    private static Vec3 planeCenter(BlockPos lower, Direction side) {
-        Vec3 center = new Vec3(lower.getX() + 0.5D, lower.getY() + 1.0D, lower.getZ() + 0.5D);
-        return center.add(side.getStepX() * 0.5D, 0.0D, side.getStepZ() * 0.5D);
+    /** Aperture used by the portal quad: the doorway minus the open door leaf. */
+    private static AABB portalArea(BlockPos lower) {
+        return new AABB(
+                lower.getX() + PORTAL_INSET, lower.getY(), lower.getZ() + PORTAL_INSET,
+                lower.getX() + 1.0D - PORTAL_INSET, lower.getY() + 2.0D, lower.getZ() + 1.0D - PORTAL_INSET
+        );
+    }
+
+    /** Center of one face of a box, matching PortalAPI.setPortalOrthodoxShape's placement. */
+    private static Vec3 surfaceCenter(AABB area, Direction side) {
+        Vec3 center = area.getCenter();
+        return switch (side) {
+            case EAST -> new Vec3(area.maxX, center.y, center.z);
+            case WEST -> new Vec3(area.minX, center.y, center.z);
+            case SOUTH -> new Vec3(center.x, center.y, area.maxZ);
+            case NORTH -> new Vec3(center.x, center.y, area.minZ);
+            default -> center;
+        };
     }
 
     private static boolean hasPortalNear(ServerLevel level, BlockPos lower) {
