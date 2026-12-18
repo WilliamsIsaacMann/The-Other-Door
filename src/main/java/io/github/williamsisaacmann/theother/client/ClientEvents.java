@@ -71,7 +71,6 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
-        ClientDoorMarks.clear();
         lastDimension = null;
         watchdog = 0;
     }

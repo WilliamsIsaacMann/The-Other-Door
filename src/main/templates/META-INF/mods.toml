@@ -24,3 +24,17 @@ mandatory=true
 versionRange="${minecraft_version_range}"
 ordering="NONE"
 side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="immersive_portals"
+mandatory=true
+versionRange="[3.0.7,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="cloth_config"
+mandatory=true
+versionRange="[11.1,)"
+ordering="NONE"
+side="BOTH"
