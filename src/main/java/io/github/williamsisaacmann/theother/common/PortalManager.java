@@ -36,12 +36,8 @@ public final class PortalManager {
     private static final int PLATFORM_SPACING = 8;
     private static final int PLATFORM_Y = (int) TheOtherDimensions.SURFACE_Y;
     private static final double PORTAL_SEARCH_RADIUS = 2.0D;
-    /**
-     * The open door leaf is a 3/16 (0.1875) strip at one edge of the doorway, on a side
-     * that depends on the hinge. Insetting 0.19 on both horizontal axes clears it from
-     * either side, and the symmetric shape keeps IP's reverse-portal math exact at both ends.
-     */
-    private static final double PORTAL_INSET = 0.19D;
+    /** Gap between the portal edge and the open door leaf / door frame. */
+    private static final double PORTAL_MARGIN = 0.03D;
 
     private PortalManager() {
     }
@@ -102,10 +98,19 @@ public final class PortalManager {
         if (!fromState.is(Blocks.DARK_OAK_DOOR) || !toState.is(Blocks.DARK_OAK_DOOR)) {
             return;
         }
-        Direction fromSide = fromState.getValue(DoorBlock.FACING).getOpposite();
-        Direction toSide = toState.getValue(DoorBlock.FACING).getOpposite();
-        AABB fromArea = portalArea(fromDoor);
-        Vec3 toCenter = surfaceCenter(portalArea(toDoor), toSide);
+        Direction fromFacing = fromState.getValue(DoorBlock.FACING);
+        Direction toFacing = toState.getValue(DoorBlock.FACING);
+        Direction fromSide = fromFacing.getOpposite();
+        Direction toSide = toFacing.getOpposite();
+
+        double[] fromFree = freeInterval(fromLevel, fromDoor, fromFacing);
+        double[] toFree = freeInterval(toLevel, toDoor, toFacing);
+        double width = Math.min(fromFree[1] - fromFree[0], toFree[1] - toFree[0]) - 2.0D * PORTAL_MARGIN;
+        if (width < 0.2D) {
+            width = 0.2D;
+        }
+        AABB fromArea = portalArea(fromDoor, fromFacing, fromFree, width);
+        Vec3 toCenter = surfaceCenter(portalArea(toDoor, toFacing, toFree, width), toSide);
 
         Portal p1 = PortalManipulation.createOrthodoxPortal(
                 IPRegistry.PORTAL.get(), fromLevel, toLevel,
@@ -195,12 +200,33 @@ public final class PortalManager {
         );
     }
 
-    /** Aperture used by the portal quad: the doorway minus the open door leaf. */
-    private static AABB portalArea(BlockPos lower) {
-        return new AABB(
-                lower.getX() + PORTAL_INSET, lower.getY(), lower.getZ() + PORTAL_INSET,
-                lower.getX() + 1.0D - PORTAL_INSET, lower.getY() + 2.0D, lower.getZ() + 1.0D - PORTAL_INSET
-        );
+    /**
+     * Free passage of an open door along its width axis, read from the real block shape so
+     * it is correct for every facing/hinge combination: the open leaf hugs one side of the
+     * doorway and the return value is the larger empty interval on the other side.
+     */
+    private static double[] freeInterval(ServerLevel level, BlockPos lower, Direction facing) {
+        AABB leaf = level.getBlockState(lower).getShape(level, lower).bounds();
+        boolean widthIsZ = facing.getAxis() == Direction.Axis.X;
+        double min = widthIsZ ? leaf.minZ : leaf.minX;
+        double max = widthIsZ ? leaf.maxZ : leaf.maxX;
+        if (min <= 0.0D && max >= 1.0D) {
+            return new double[]{0.0D, 1.0D};
+        }
+        return min >= 1.0D - max ? new double[]{0.0D, min} : new double[]{max, 1.0D};
+    }
+
+    /** Aperture used by the portal quad: the free passage, full height, flush with the doorway. */
+    private static AABB portalArea(BlockPos lower, Direction facing, double[] free, double width) {
+        double center = (free[0] + free[1]) / 2.0D;
+        double low = center - width / 2.0D;
+        double high = center + width / 2.0D;
+        boolean widthIsZ = facing.getAxis() == Direction.Axis.X;
+        double minX = widthIsZ ? lower.getX() : lower.getX() + low;
+        double maxX = widthIsZ ? lower.getX() + 1.0D : lower.getX() + high;
+        double minZ = widthIsZ ? lower.getZ() + low : lower.getZ();
+        double maxZ = widthIsZ ? lower.getZ() + high : lower.getZ() + 1.0D;
+        return new AABB(minX, lower.getY(), minZ, maxX, lower.getY() + 2.0D, maxZ);
     }
 
     /** Center of one face of a box, matching PortalAPI.setPortalOrthodoxShape's placement. */
