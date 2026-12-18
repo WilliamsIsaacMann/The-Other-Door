@@ -8,23 +8,23 @@ A Minecraft **Forge 1.20.1** mod about a dark oak door that is also a threshold.
 - **Build:** ModDevGradle Legacy 2.0.148, Gradle 8.14.5
 - **Mod id:** `the_other`
 - **Package:** `io.github.williamsisaacmann.theother`
+- **Required at runtime:** Immersive Portals (Forge) 3.0.7+ and Cloth Config 11.1+
 
 ## What it does
 
 - Placing a **dark oak door** marks it as special. The mark is persisted in the
   world's saved data and survives restarts.
 - **Right-clicking** a marked door to open it plays the end portal sound.
-- The open doorway shows a **window into The Other**, an alternate world: the view is
-  painted with a correct horizon, receding ground bands and a sky gradient (drawn from
-  both sides of the door for now).
-- **Walking through** the doorway moves you between the door and its paired door on a
-  small platform in The Other, with **no loading screen**. The first crossing creates
-  the return door and platform.
+- Opening a marked door creates a real see-through portal through **Immersive Portals**:
+  the doorway renders the actual world on the other side (both directions, both faces),
+  using IP's four-entity bi-way bi-faced portal cluster - the same pattern IP uses for
+  nether portals.
+- **Walking through** the doorway moves you between the door and its paired open door on
+  a small platform in The Other, seamlessly, with **no loading screen** (IP teleports you
+  without a vanilla dimension-change screen). The first opening creates the paired door
+  and platform.
 - The Other is a superflat world for now (bedrock, dirt, grass under a plains sky).
-
-The window is an analytic flat-world view, not a true second-world render; the
-renderer is deliberately isolated so a full destination-scene renderer can replace it
-later.
+- Closing a door removes its portal cluster again; the pair is remembered in saved data.
 
 ## Build (GitHub Actions only)
 

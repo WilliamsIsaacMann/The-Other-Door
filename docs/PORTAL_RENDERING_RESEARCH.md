@@ -30,27 +30,22 @@ From the Immersive Portals implementation notes and the public repository
 Both methods require the client to hold several loaded levels and chunk sets at once,
 which is the hard part and why Immersive Portals is a large project.
 
-### What we do instead, and why
+### What this mod does (decision)
 
-The destination is an **empty flat world**. A real second-world render needs a second
-`ClientLevel`, so for now the door paints the flat-world view analytically onto the doorway
-rectangle: the horizon sits at eye height (exact for a ground plane), the ground below it is
-split into distance bands fading into haze, and the sky above fades from horizon haze to
-zenith blue. Every quad is a sub-rectangle of the doorway, so no stencil is needed and the
-result is geometrically consistent from any camera height:
+Reimplementing that engine is a multi-month project and cannot be verified without running
+the game. Immersive Portals has an official Forge 1.20.1 build (CurseForge project 355440,
+file 6368524, version 3.0.7), so The Other **depends on it** and creates real IP portals:
 
-- Hook: `RenderLevelStageEvent.Stage.AFTER_PARTICLES` (Forge).
-- Geometry: horizontal strips of the 1x2 doorway, camera-relative vertices transformed by
-  the event's `PoseStack` (verified: the pose stack holds camera rotation, not translation;
-  `LevelRenderer#renderChunkLayer` receives the camera offset separately).
-- Sides: drawn from both sides of the door for now; the one-sided rule can return with a
-  real destination renderer.
-- Depth: depth test on, depth writes off. A closed door hides the strips by depth; an open
-  door shows them. No door model hiding and no chunk-meshing mixin is needed.
-
-The renderer is isolated behind the marked-door check so a real destination-scene renderer
-(framebuffer of a second `ClientLevel`) can replace the quad later without touching the
-door logic.
+- The door is not reimplemented. On opening a marked door we spawn IP's standard cluster of
+  four `Portal` entities (forward, flipped, reverse, flipped reverse) bound with
+  `PortalExtension.initializeClusterBind`, exactly the pattern IP's own `PortalGenInfo`
+  uses for nether portals.
+- Shapes come from `PortalManipulation.createOrthodoxPortal(...)` with the doorway AABB and
+  the destination plane center; the destination door is created facing the same direction,
+  so no rotation is needed.
+- IP owns the see-through rendering, the remote chunk streaming and the seamless
+  teleport - including the client already knowing the destination dimension, which is why
+  no loading screen appears.
 
 ## 2. Seamless dimension transition without the loading screen
 
@@ -79,11 +74,12 @@ spectator.
   `Minecraft#setLevel` opens with "Joining world...".
 - A five-tick watchdog clears any leftover `ReceivingLevelScreen`/`ProgressScreen` right
   after a dimension change involving The Other.
-- The server force-loads the destination chunk: when a player is near a marked door, the
-  paired door's chunk is loaded every second; the first crossing also builds and loads the
-  platform before the teleport.
-- The dimension is a lit superflat world for now, so the window preview and what you see
-  after entering match.
+- Immersive Portals teleports the player itself, with the destination already known to the
+  client (it streams remote chunks through its own dimension-tagged protocol), so the
+  vanilla respawn path is normally not used at all; the suppression above is a safety net.
+- The dimension is a lit superflat world for now, so there is something real to see. The
+  first opening also builds and loads the destination door and platform before the portal
+  cluster is spawned.
 
 ## 3. Door geometry and state facts (verified against 1.20.1 bytecode)
 
@@ -95,7 +91,7 @@ spectator.
 
 ## 4. Teleport path
 
-`ServerPlayer#changeDimension(ServerLevel, ITeleporter)` with
-`repositionEntity.apply(false)` and an explicit `moveTo` in `ITeleporter#placeEntity`.
-`getPortalInfo` is not used. The player is placed 1.2 blocks in front of the paired door,
-facing it, and a 60 tick cooldown plus a plane-crossing test prevents re-trigger loops.
+Owned by Immersive Portals: the four-entity portal cluster teleports any entity crossing
+the portal plane (the client-side camera is moved before rendering, which is what makes it
+seamless). The Other only creates and removes the cluster when a marked door opens or
+closes, and keeps the door pairing in saved data.
